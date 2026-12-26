@@ -87,6 +87,8 @@ class BluetoothHidService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_DISCONNECT -> hidController.disconnect()
+            ACTION_PPT_PREV -> hidController.sendKeyTap(HidKeyCodes.KEY_PAGE_UP)
+            ACTION_PPT_NEXT -> hidController.sendKeyTap(HidKeyCodes.KEY_PAGE_DOWN)
             ACTION_STOP_SERVICE -> {
                 hidController.shutdown()
                 stopSelf()
@@ -150,6 +152,22 @@ class BluetoothHidService : Service() {
             .setOnlyAlertOnce(true)
 
         if (isConnected) {
+            val prevIntent = PendingIntent.getService(
+                this,
+                2,
+                Intent(this, BluetoothHidService::class.java).apply {
+                    action = ACTION_PPT_PREV
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val nextIntent = PendingIntent.getService(
+                this,
+                3,
+                Intent(this, BluetoothHidService::class.java).apply {
+                    action = ACTION_PPT_NEXT
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
             val disconnectIntent = PendingIntent.getService(
                 this,
                 1,
@@ -158,6 +176,8 @@ class BluetoothHidService : Service() {
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            builder.addAction(0, "上一页", prevIntent)
+            builder.addAction(0, "下一页", nextIntent)
             builder.addAction(
                 0,
                 getString(R.string.action_disconnect),
@@ -172,6 +192,8 @@ class BluetoothHidService : Service() {
         private const val NOTIFICATION_ID = 1001
         const val ACTION_START = "com.blecontrol.hid.action.START"
         const val ACTION_DISCONNECT = "com.blecontrol.hid.action.DISCONNECT"
+        const val ACTION_PPT_PREV = "com.blecontrol.hid.action.PPT_PREV"
+        const val ACTION_PPT_NEXT = "com.blecontrol.hid.action.PPT_NEXT"
         const val ACTION_STOP_SERVICE = "com.blecontrol.hid.action.STOP"
 
         fun start(context: Context) {

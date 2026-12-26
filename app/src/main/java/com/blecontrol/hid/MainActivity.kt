@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.blecontrol.hid.hid.BluetoothHidService
 import com.blecontrol.hid.hid.ConnectionStatus
 import com.blecontrol.hid.ui.ControlMode
@@ -74,6 +75,7 @@ import com.blecontrol.hid.ui.screens.MediaScreen
 import com.blecontrol.hid.ui.screens.NumpadScreen
 import com.blecontrol.hid.ui.screens.PptScreen
 import com.blecontrol.hid.ui.screens.TrackpadScreen
+import com.blecontrol.hid.ui.theme.AppThemeMode
 import com.blecontrol.hid.ui.theme.BleColors
 import com.blecontrol.hid.ui.theme.BleControlTheme
 
@@ -86,16 +88,24 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            BleControlTheme {
-                val settings by viewModel.settings.collectAsState()
-                LaunchedEffect(settings.keepScreenOn) {
-                    if (settings.keepScreenOn) {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    } else {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    }
-                }
+            val settings by viewModel.settings.collectAsState()
+            val isLightTheme = settings.themeMode == AppThemeMode.LIGHT
 
+            LaunchedEffect(settings.keepScreenOn) {
+                if (settings.keepScreenOn) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+
+            LaunchedEffect(isLightTheme) {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = isLightTheme
+                controller.isAppearanceLightNavigationBars = isLightTheme
+            }
+
+            BleControlTheme(themeMode = settings.themeMode) {
                 BleControlRoot(
                     viewModel = viewModel,
                     requiredPermissions = requiredRuntimePermissions(),
@@ -193,6 +203,7 @@ private fun BleControlRoot(
     val pptTimer by viewModel.pptTimer.collectAsState()
     val isMediaPlaying by viewModel.isMediaPlaying.collectAsState()
     val isMediaMuted by viewModel.isMediaMuted.collectAsState()
+    val isImmersive by viewModel.isImmersive.collectAsState()
 
     var showConnectionSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -217,81 +228,96 @@ private fun BleControlRoot(
         containerColor = BleColors.Background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(BleColors.Background)
-                    .statusBarsPadding()
-            ) {
-                TopStatusBar(
-                    hidState = hidState,
-                    onOpenConnectionSheet = {
-                        viewModel.hidController.refreshBondedDevices()
-                        showConnectionSheet = true
-                    },
-                    onSelectHostOs = { viewModel.setHostOs(it) },
-                    onOpenSettings = { showSettingsSheet = true }
-                )
+            AnimatedVisibility(visible = !isImmersive) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(BleColors.Background)
+                        .statusBarsPadding()
+                ) {
+                    TopStatusBar(
+                        hidState = hidState,
+                        onOpenConnectionSheet = {
+                            viewModel.hidController.refreshBondedDevices()
+                            showConnectionSheet = true
+                        },
+                        onSelectHostOs = { viewModel.setHostOs(it) },
+                        onOpenSettings = { showSettingsSheet = true }
+                    )
 
-                AnimatedVisibility(visible = hidState.status != ConnectionStatus.CONNECTED) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp)
-                            .padding(bottom = 4.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(BleColors.Accent.copy(alpha = 0.11f))
-                            .border(
-                                1.dp,
-                                BleColors.Accent.copy(alpha = 0.3f),
-                                RoundedCornerShape(12.dp)
+                    AnimatedVisibility(visible = hidState.status != ConnectionStatus.CONNECTED) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                                .padding(bottom = 4.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BleColors.Accent.copy(alpha = 0.11f))
+                                .border(
+                                    1.dp,
+                                    BleColors.Accent.copy(alpha = 0.3f),
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    viewModel.hidController.refreshBondedDevices()
+                                    showConnectionSheet = true
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bluetooth,
+                                contentDescription = null,
+                                tint = BleColors.Accent,
+                                modifier = Modifier.size(15.dp)
                             )
-                            .clickable {
-                                viewModel.hidController.refreshBondedDevices()
-                                showConnectionSheet = true
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bluetooth,
-                            contentDescription = null,
-                            tint = BleColors.Accent,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = when (hidState.status) {
-                                ConnectionStatus.PERMISSION_REQUIRED -> "请先授予蓝牙权限以启用键鼠模拟（点此授权）"
-                                ConnectionStatus.BLUETOOTH_OFF -> "手机蓝牙未开启（点此开启并连接设备）"
-                                else -> "未连接设备 · 点击选择电脑/平板/手机配对并连接"
-                            },
-                            color = BleColors.Accent,
-                            fontSize = 12.sp
-                        )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when (hidState.status) {
+                                    ConnectionStatus.PERMISSION_REQUIRED ->
+                                        "请先授予蓝牙权限以启用键鼠模拟（点此授权）"
+                                    ConnectionStatus.BLUETOOTH_OFF ->
+                                        "手机蓝牙未开启（点此开启并连接设备）"
+                                    else -> "未连接设备 · 点击选择电脑/平板/手机配对并连接"
+                                },
+                                color = BleColors.Accent,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
             }
         },
         bottomBar = {
-            ModeBottomNavigation(
-                currentMode = currentMode,
-                onSelectMode = { mode ->
-                    viewModel.selectMode(mode)
-                    viewModel.triggerHaptic(view, strong = false)
-                }
-            )
+            AnimatedVisibility(visible = !isImmersive) {
+                ModeBottomNavigation(
+                    currentMode = currentMode,
+                    onSelectMode = { mode ->
+                        viewModel.selectMode(mode)
+                        viewModel.triggerHaptic(view, strong = false)
+                    }
+                )
+            }
         }
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
+        val contentModifier = if (isImmersive) {
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        } else {
+            Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-        ) {
+        }
+
+        Box(modifier = contentModifier) {
             when (currentMode) {
                 ControlMode.TRACKPAD -> TrackpadScreen(
                     hidController = viewModel.hidController,
                     settings = settings,
+                    isImmersive = isImmersive,
+                    onToggleImmersive = { viewModel.setImmersive(!isImmersive) },
                     onTriggerHaptic = { strong -> viewModel.triggerHaptic(view, strong) }
                 )
                 ControlMode.AIR_MOUSE -> AirMouseScreen(
@@ -299,6 +325,7 @@ private fun BleControlRoot(
                     airMouseEngine = viewModel.airMouseEngine,
                     airMouseState = airMouseState,
                     settings = settings,
+                    onSensitivityChange = { viewModel.setAirMouseSensitivity(it) },
                     onTriggerHaptic = { strong -> viewModel.triggerHaptic(view, strong) }
                 )
                 ControlMode.KEYBOARD -> KeyboardScreen(
@@ -318,8 +345,11 @@ private fun BleControlRoot(
                     airMouseState = airMouseState,
                     timerState = pptTimer,
                     settings = settings,
+                    isImmersive = isImmersive,
+                    onToggleImmersive = { viewModel.setImmersive(!isImmersive) },
                     onToggleTimer = { viewModel.togglePptTimer() },
                     onResetTimer = { viewModel.resetPptTimer() },
+                    onSelectTargetMinutes = { mins -> viewModel.setPptTargetMinutes(mins) },
                     onTriggerHaptic = { strong -> viewModel.triggerHaptic(view, strong) }
                 )
                 ControlMode.MEDIA -> MediaScreen(
@@ -355,6 +385,7 @@ private fun BleControlRoot(
         SettingsSheet(
             settings = settings,
             airMouseSensitivity = airMouseState.sensitivity,
+            autoReconnect = hidState.autoReconnect,
             onDismiss = { showSettingsSheet = false },
             onTrackpadSensitivityChange = { viewModel.setTrackpadSensitivity(it) },
             onAirMouseSensitivityChange = { viewModel.setAirMouseSensitivity(it) },
@@ -362,7 +393,9 @@ private fun BleControlRoot(
             onNaturalScrollingChange = { viewModel.setNaturalScrolling(it) },
             onHapticChange = { viewModel.setHapticEnabled(it) },
             onVolumePptChange = { viewModel.setVolumeKeysForPpt(it) },
-            onKeepScreenOnChange = { viewModel.setKeepScreenOn(it) }
+            onKeepScreenOnChange = { viewModel.setKeepScreenOn(it) },
+            onAutoReconnectChange = { viewModel.setAutoReconnect(it) },
+            onThemeModeChange = { viewModel.setThemeMode(it) }
         )
     }
 }

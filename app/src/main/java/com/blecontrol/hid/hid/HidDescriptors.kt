@@ -13,7 +13,7 @@ object HidDescriptors {
 
     const val MOUSE_REPORT_SIZE: Int = 5
     const val KEYBOARD_REPORT_SIZE: Int = 8
-    const val CONSUMER_REPORT_SIZE: Int = 2
+    const val CONSUMER_REPORT_SIZE: Int = 4
 
     val HID_REPORT_DESCRIPTOR: ByteArray = byteArrayOf(
         // ============================================================
@@ -93,7 +93,7 @@ object HidDescriptors {
         0xC0.toByte(),                      // End Collection (Application)
 
         // ============================================================
-        // Report ID 3: Consumer Control (16-bit Media/System Usages)
+        // Report ID 3: Consumer Control (2 simultaneous 16-bit Usages)
         // ============================================================
         0x05.toByte(), 0x0C.toByte(),       // Usage Page (Consumer)
         0x09.toByte(), 0x01.toByte(),       // Usage (Consumer Control)
@@ -104,7 +104,7 @@ object HidDescriptors {
         0x19.toByte(), 0x00.toByte(),       //   Usage Minimum (0)
         0x2A.toByte(), 0xFF.toByte(), 0x03.toByte(), // Usage Maximum (0x03FF)
         0x75.toByte(), 0x10.toByte(),       //   Report Size (16)
-        0x95.toByte(), 0x01.toByte(),       //   Report Count (1)
+        0x95.toByte(), 0x02.toByte(),       //   Report Count (2)
         0x81.toByte(), 0x00.toByte(),       //   Input (Data, Array)
         0xC0.toByte()                       // End Collection (Application)
     )

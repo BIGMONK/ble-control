@@ -12,7 +12,7 @@ class HidPacketBuilderTest {
     fun emptyReportsMatchDescriptorPayloadSizes() {
         assertEquals(5, HidDescriptors.emptyReportFor(HidDescriptors.MOUSE_REPORT_ID)?.size)
         assertEquals(8, HidDescriptors.emptyReportFor(HidDescriptors.KEYBOARD_REPORT_ID)?.size)
-        assertEquals(2, HidDescriptors.emptyReportFor(HidDescriptors.CONSUMER_REPORT_ID)?.size)
+        assertEquals(4, HidDescriptors.emptyReportFor(HidDescriptors.CONSUMER_REPORT_ID)?.size)
         assertNull(HidDescriptors.emptyReportFor(99))
     }
 
@@ -83,21 +83,15 @@ class HidPacketBuilderTest {
     }
 
     @Test
-    fun consumerReportEncodesLittleEndianSixteenBitUsage() {
-        val report = HidPacketBuilder.buildConsumerReport(HidKeyCodes.CONSUMER_AC_HOME) // 0x0223
-        assertArrayEquals(byteArrayOf(0x23, 0x02), report)
-        assertArrayEquals(
-            byteArrayOf(0x30, 0x00),
-            HidPacketBuilder.buildConsumerReport(HidKeyCodes.CONSUMER_POWER)
+    fun consumerReportEncodesLittleEndianSixteenBitUsages() {
+        val single = HidPacketBuilder.buildConsumerReport(HidKeyCodes.CONSUMER_AC_HOME) // 0x0223
+        assertArrayEquals(byteArrayOf(0x23, 0x02, 0x00, 0x00), single)
+
+        val chord = HidPacketBuilder.buildConsumerReport(
+            HidKeyCodes.CONSUMER_POWER,
+            HidKeyCodes.CONSUMER_VOLUME_DOWN
         )
-        assertArrayEquals(
-            byteArrayOf(0x40, 0x00),
-            HidPacketBuilder.buildConsumerReport(HidKeyCodes.CONSUMER_MENU)
-        )
-        assertArrayEquals(
-            byteArrayOf(0x9C.toByte(), 0x00),
-            HidPacketBuilder.buildConsumerReport(HidKeyCodes.CONSUMER_CHANNEL_INC)
-        )
+        assertArrayEquals(byteArrayOf(0x30, 0x00, 0xEA.toByte(), 0x00), chord)
     }
 
     @Test
@@ -118,5 +112,25 @@ class HidPacketBuilderTest {
 
         assertEquals(ShortcutAction.Key(HidKeyCodes.KEY_C, HidKeyCodes.MOD_LEFT_CTRL), winCopy)
         assertEquals(ShortcutAction.Key(HidKeyCodes.KEY_C, HidKeyCodes.MOD_LEFT_GUI), macCopy)
+    }
+
+    @Test
+    fun androidSystemShortcutsUseUnifiedConsumerControlCodes() {
+        assertEquals(
+            ShortcutAction.Consumer(HidKeyCodes.CONSUMER_POWER, 150L),
+            HidPacketBuilder.resolveShortcut(SystemShortcut.LOCK_SCREEN, HostOs.ANDROID)
+        )
+        assertEquals(
+            ShortcutAction.Consumer(HidKeyCodes.CONSUMER_SNAPSHOT, 80L),
+            HidPacketBuilder.resolveShortcut(SystemShortcut.SCREENSHOT, HostOs.ANDROID)
+        )
+        assertEquals(
+            ShortcutAction.Consumer(HidKeyCodes.CONSUMER_AC_ALL_WINDOWS, 80L),
+            HidPacketBuilder.resolveShortcut(SystemShortcut.TASK_VIEW, HostOs.ANDROID)
+        )
+        assertEquals(
+            ShortcutAction.Consumer(HidKeyCodes.CONSUMER_AC_HOME),
+            HidPacketBuilder.resolveShortcut(SystemShortcut.DESKTOP, HostOs.ANDROID)
+        )
     }
 }

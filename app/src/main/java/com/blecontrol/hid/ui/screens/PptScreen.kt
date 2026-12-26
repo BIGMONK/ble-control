@@ -27,6 +27,9 @@ import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Flare
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PresentToAll
@@ -59,7 +62,9 @@ import com.blecontrol.hid.input.AirMouseEngine
 import com.blecontrol.hid.input.AirMouseState
 import com.blecontrol.hid.ui.ControlSettings
 import com.blecontrol.hid.ui.PptTimerState
+import com.blecontrol.hid.ui.components.TactilePressSurface
 import com.blecontrol.hid.ui.theme.BleColors
+import kotlin.math.abs
 
 @Composable
 fun PptScreen(
@@ -69,95 +74,195 @@ fun PptScreen(
     airMouseState: AirMouseState,
     timerState: PptTimerState,
     settings: ControlSettings,
+    isImmersive: Boolean,
+    onToggleImmersive: () -> Unit,
     onToggleTimer: () -> Unit,
     onResetTimer: () -> Unit,
+    onSelectTargetMinutes: (Int) -> Unit,
     onTriggerHaptic: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var drawWithAirMouse by remember { mutableStateOf(false) }
 
-    val minutes = timerState.elapsedSeconds / 60
-    val seconds = timerState.elapsedSeconds % 60
-    val formattedTime = "%02d:%02d".format(minutes, seconds)
+    val displaySeconds = if (timerState.isCountdown) {
+        abs(timerState.remainingSeconds)
+    } else {
+        timerState.elapsedSeconds
+    }
+    val minutes = displaySeconds / 60
+    val seconds = displaySeconds % 60
+    val formattedTime = if (timerState.isCountdown && timerState.remainingSeconds < 0) {
+        "+%02d:%02d".format(minutes, seconds)
+    } else {
+        "%02d:%02d".format(minutes, seconds)
+    }
+
+    val timerColor = when {
+        timerState.isCountdown && timerState.remainingSeconds <= 0 -> BleColors.Danger
+        timerState.isCountdown && timerState.remainingSeconds <= 60 -> BleColors.Connecting
+        timerState.isRunning -> BleColors.Connected
+        else -> BleColors.TextPrimary
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        // Speech Timer Card
-        Row(
+        // Speech Timer Card with Stopwatch / Countdown presets
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(BleColors.SurfaceElevated)
                 .border(1.dp, BleColors.Border, RoundedCornerShape(16.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Timer,
-                    contentDescription = null,
-                    tint = if (timerState.isRunning) BleColors.Connected else BleColors.Accent,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = formattedTime,
-                        color = BleColors.TextPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Timer,
+                        contentDescription = null,
+                        tint = if (timerState.isRunning) timerColor else BleColors.Accent,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Text(
-                        text = if (settings.volumeKeysForPpt) {
-                            "物理音量键可盲按翻页"
-                        } else {
-                            "演讲计时器"
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = formattedTime,
+                            color = timerColor,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Text(
+                            text = when {
+                                timerState.isCountdown && timerState.remainingSeconds <= 0 ->
+                                    "已超时 · 请收尾"
+                                timerState.isCountdown && timerState.remainingSeconds <= 60 ->
+                                    "剩余不足 1 分钟"
+                                settings.volumeKeysForPpt -> "物理音量键与通知栏均可翻页"
+                                else -> "演讲计时器"
+                            },
+                            color = BleColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            onToggleImmersive()
+                            onTriggerHaptic(false)
                         },
-                        color = BleColors.TextSecondary,
-                        fontSize = 11.sp
-                    )
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isImmersive) BleColors.Accent.copy(alpha = 0.22f)
+                                else BleColors.SurfaceCard
+                            )
+                    ) {
+                        Icon(
+                            imageVector = if (isImmersive) {
+                                Icons.Rounded.FullscreenExit
+                            } else {
+                                Icons.Rounded.Fullscreen
+                            },
+                            contentDescription = "沉浸模式",
+                            tint = if (isImmersive) BleColors.Accent else BleColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    IconButton(
+                        onClick = {
+                            onToggleTimer()
+                            onTriggerHaptic(false)
+                        },
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(BleColors.Accent.copy(alpha = 0.16f))
+                    ) {
+                        Icon(
+                            imageVector = if (timerState.isRunning) {
+                                Icons.Rounded.Pause
+                            } else {
+                                Icons.Rounded.PlayArrow
+                            },
+                            contentDescription = if (timerState.isRunning) "暂停计时" else "开始计时",
+                            tint = BleColors.Accent
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    IconButton(
+                        onClick = {
+                            onResetTimer()
+                            onTriggerHaptic(false)
+                        },
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(BleColors.SurfaceCard)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "重置计时",
+                            tint = BleColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = {
-                        onToggleTimer()
-                        onTriggerHaptic(false)
-                    },
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(BleColors.Accent.copy(alpha = 0.16f))
-                ) {
-                    Icon(
-                        imageVector = if (timerState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (timerState.isRunning) "暂停计时" else "开始计时",
-                        tint = BleColors.Accent
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                IconButton(
-                    onClick = {
-                        onResetTimer()
-                        onTriggerHaptic(false)
-                    },
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(BleColors.SurfaceCard)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "重置计时",
-                        tint = BleColors.TextSecondary
-                    )
+            // Countdown target presets
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    "正计时" to 0,
+                    "5分倒计时" to 5,
+                    "10分倒计时" to 10,
+                    "15分倒计时" to 15
+                ).forEach { (label, mins) ->
+                    val selected = timerState.targetMinutes == mins
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (selected) BleColors.Accent.copy(alpha = 0.18f)
+                                else BleColors.SurfaceCard
+                            )
+                            .border(
+                                1.dp,
+                                if (selected) BleColors.Accent else BleColors.Border,
+                                RoundedCornerShape(8.dp)
+                            )
+                            .clickable {
+                                onSelectTargetMinutes(mins)
+                                onTriggerHaptic(false)
+                            }
+                            .padding(vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) BleColors.Accent else BleColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -165,11 +270,11 @@ fun PptScreen(
         // Slide Show Control Row
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             PptActionChip(
                 icon = Icons.Rounded.PresentToAll,
-                label = "从头放映",
+                label = "从头",
                 onClick = {
                     if (hidState.hostOs == HostOs.MACOS) {
                         hidController.sendKeyTap(HidKeyCodes.KEY_ENTER, HidKeyCodes.MOD_LEFT_GUI)
@@ -178,7 +283,7 @@ fun PptScreen(
                     }
                     onTriggerHaptic(true)
                 },
-                modifier = Modifier.weight(1.1f)
+                modifier = Modifier.weight(1f)
             )
             PptActionChip(
                 icon = Icons.Rounded.PlayArrow,
@@ -187,7 +292,7 @@ fun PptScreen(
                     hidController.sendKeyTap(HidKeyCodes.KEY_F5, HidKeyCodes.MOD_LEFT_SHIFT)
                     onTriggerHaptic(true)
                 },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1.05f)
             )
             PptActionChip(
                 icon = Icons.Rounded.DarkMode,
@@ -196,7 +301,16 @@ fun PptScreen(
                     hidController.sendKeyTap(HidKeyCodes.KEY_B)
                     onTriggerHaptic(false)
                 },
-                modifier = Modifier.weight(0.85f)
+                modifier = Modifier.weight(0.9f)
+            )
+            PptActionChip(
+                icon = Icons.Rounded.LightMode,
+                label = "白屏",
+                onClick = {
+                    hidController.sendKeyTap(HidKeyCodes.KEY_W)
+                    onTriggerHaptic(false)
+                },
+                modifier = Modifier.weight(0.9f)
             )
             PptActionChip(
                 icon = Icons.Rounded.Close,
@@ -205,7 +319,7 @@ fun PptScreen(
                     hidController.sendKeyTap(HidKeyCodes.KEY_ESC)
                     onTriggerHaptic(true)
                 },
-                modifier = Modifier.weight(0.85f)
+                modifier = Modifier.weight(0.9f)
             )
         }
 
@@ -253,7 +367,7 @@ fun PptScreen(
         // Hold-to-Aim Air Laser Pad
         Box(
             modifier = Modifier
-                .weight(0.95f)
+                .weight(0.9f)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
                 .background(
@@ -278,15 +392,18 @@ fun PptScreen(
                             hidController.setMouseButton(HidKeyCodes.MOUSE_LEFT, true)
                         }
                         onTriggerHaptic(false)
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Main)
-                            if (event.changes.none { it.pressed }) {
-                                if (drawWithAirMouse) {
-                                    hidController.setMouseButton(HidKeyCodes.MOUSE_LEFT, false)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                if (event.changes.none { it.pressed }) {
+                                    break
                                 }
-                                airMouseEngine.setHoldPressed(false)
-                                break
                             }
+                        } finally {
+                            if (drawWithAirMouse) {
+                                hidController.setMouseButton(HidKeyCodes.MOUSE_LEFT, false)
+                            }
+                            airMouseEngine.setHoldPressed(false)
                         }
                     }
                 },
@@ -297,7 +414,7 @@ fun PptScreen(
                     imageVector = Icons.Rounded.Flare,
                     contentDescription = null,
                     tint = if (airMouseState.isMovingActive) BleColors.Danger else BleColors.Accent,
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(28.dp)
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
@@ -322,62 +439,54 @@ fun PptScreen(
             }
         }
 
-        // Giant Prev / Next Slide Buttons
+        // Giant Prev / Next Slide Buttons with tactile press feedback
         Row(
             modifier = Modifier
                 .weight(1.35f)
                 .fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
+            TactilePressSurface(
+                onTrigger = {
+                    hidController.sendKeyTap(HidKeyCodes.KEY_PAGE_UP)
+                    onTriggerHaptic(true)
+                },
+                shape = RoundedCornerShape(22.dp),
+                normalBackground = BleColors.SurfaceElevated,
+                normalBorder = BleColors.Border,
                 modifier = Modifier
                     .weight(0.75f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(BleColors.SurfaceElevated)
-                    .border(1.dp, BleColors.Border, RoundedCornerShape(22.dp))
-                    .clickable {
-                        hidController.sendKeyTap(HidKeyCodes.KEY_PAGE_UP)
-                        onTriggerHaptic(true)
-                    },
-                contentAlignment = Alignment.Center
-            ) {
+            ) { pressed ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "上一页",
-                        tint = BleColors.TextPrimary,
+                        tint = if (pressed) BleColors.Accent else BleColors.TextPrimary,
                         modifier = Modifier.size(30.dp)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "上一页",
-                        color = BleColors.TextPrimary,
+                        color = if (pressed) BleColors.Accent else BleColors.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
             }
 
-            Box(
+            TactilePressSurface(
+                onTrigger = {
+                    hidController.sendKeyTap(HidKeyCodes.KEY_PAGE_DOWN)
+                    onTriggerHaptic(true)
+                },
+                shape = RoundedCornerShape(22.dp),
+                normalBackground = BleColors.Accent.copy(alpha = 0.22f),
+                pressedBackground = BleColors.Accent.copy(alpha = 0.36f),
+                normalBorder = BleColors.Accent,
                 modifier = Modifier
                     .weight(1.25f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                BleColors.Accent.copy(alpha = 0.28f),
-                                BleColors.Accent.copy(alpha = 0.14f)
-                            )
-                        )
-                    )
-                    .border(1.5.dp, BleColors.Accent, RoundedCornerShape(22.dp))
-                    .clickable {
-                        hidController.sendKeyTap(HidKeyCodes.KEY_PAGE_DOWN)
-                        onTriggerHaptic(true)
-                    },
-                contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
@@ -419,7 +528,7 @@ private fun PptActionChip(
                 RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 6.dp),
+            .padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -427,13 +536,13 @@ private fun PptActionChip(
             imageVector = icon,
             contentDescription = null,
             tint = if (active) BleColors.Accent else BleColors.TextSecondary,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(14.dp)
         )
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(3.dp))
         Text(
             text = label,
             color = if (active) BleColors.Accent else BleColors.TextPrimary,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1
         )

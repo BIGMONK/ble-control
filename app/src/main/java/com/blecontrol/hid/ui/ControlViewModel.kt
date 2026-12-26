@@ -2,6 +2,10 @@ package com.blecontrol.hid.ui
 
 import android.app.Application
 import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.lifecycle.AndroidViewModel
@@ -15,6 +19,7 @@ import com.blecontrol.hid.hid.SystemShortcut
 import com.blecontrol.hid.input.AirMouseActivationMode
 import com.blecontrol.hid.input.AirMouseEngine
 import com.blecontrol.hid.input.AirMouseState
+import com.blecontrol.hid.ui.theme.AppThemeMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,13 +44,20 @@ data class ControlSettings(
     val naturalScrolling: Boolean = false,
     val hapticEnabled: Boolean = true,
     val volumeKeysForPpt: Boolean = true,
-    val keepScreenOn: Boolean = true
+    val keepScreenOn: Boolean = true,
+    val themeMode: AppThemeMode = AppThemeMode.DARK_SLATE
 )
 
 data class PptTimerState(
     val elapsedSeconds: Long = 0L,
-    val isRunning: Boolean = false
-)
+    val targetMinutes: Int = 0, // 0 = stopwatch mode, >0 = countdown mode
+    val isRunning: Boolean = false,
+    val warningTriggered: Boolean = false,
+    val overtimeTriggered: Boolean = false
+) {
+    val isCountdown: Boolean get() = targetMinutes > 0
+    val remainingSeconds: Long get() = (targetMinutes * 60L) - elapsedSeconds
+}
 
 class ControlViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -71,7 +83,13 @@ class ControlViewModel(application: Application) : AndroidViewModel(application)
             naturalScrolling = prefs.getBoolean("natural_scrolling", false),
             hapticEnabled = prefs.getBoolean("haptic_enabled", true),
             volumeKeysForPpt = prefs.getBoolean("volume_keys_for_ppt", true),
-            keepScreenOn = prefs.getBoolean("keep_screen_on", true)
+            keepScreenOn = prefs.getBoolean("keep_screen_on", true),
+            themeMode = runCatching {
+                AppThemeMode.valueOf(
+                    prefs.getString("theme_mode", AppThemeMode.DARK_SLATE.name)
+                        ?: AppThemeMode.DARK_SLATE.name
+                )
+            }.getOrDefault(AppThemeMode.DARK_SLATE)
         )
     )
     val settings: StateFlow<ControlSettings> = _settings.asStateFlow()
@@ -85,15 +103,25 @@ class ControlViewModel(application: Application) : AndroidViewModel(application)
     private val _isMediaMuted = MutableStateFlow(false)
     val isMediaMuted: StateFlow<Boolean> = _isMediaMuted.asStateFlow()
 
+    private val _isImmersive = MutableStateFlow(false)
+    val isImmersive: StateFlow<Boolean> = _isImmersive.asStateFlow()
+
     private var timerJob: Job? = null
 
     fun selectMode(mode: ControlMode) {
         _currentMode.value = mode
+        if (mode != ControlMode.TRACKPAD && mode != ControlMode.PPT) {
+            _isImmersive.value = false
+        }
         if (mode == ControlMode.AIR_MOUSE || mode == ControlMode.PPT) {
             airMouseEngine.start()
         } else {
             airMouseEngine.stop()
         }
+    }
+
+    fun setImmersive(enabled: Boolean) {
+        _isImmersive.value = enabled
     }
 
     fun onAppForegroundChanged(inForeground: Boolean) {
@@ -144,6 +172,15 @@ class ControlViewModel(application: Application) : AndroidViewModel(application)
         prefs.edit().putBoolean("keep_screen_on", enabled).apply()
     }
 
+    fun setThemeMode(mode: AppThemeMode) {
+        _settings.update { it.copy(themeMode = mode) }
+        prefs.edit().putString("theme_mode", mode.name).apply()
+    }
+
+    fun setAutoReconnect(enabled: Boolean) {
+        hidController.setAutoReconnect(enabled)
+    }
+
     fun triggerHaptic(view: View?, strong: Boolean = false) {
         if (!_settings.value.hapticEnabled || view == null) return
         val constant = if (strong) {
@@ -155,6 +192,15 @@ class ControlViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // PPT Timer Controls
+    fun setPptTargetMinutes(minutes: Int) {
+        timerJob?.cancel()
+        _pptTimer.value = PptTimerState(
+            elapsedSeconds = 0L,
+            targetMinutes = minutes.coerceAtLeast(0),
+            isRunning = false
+        )
+    }
+
     fun togglePptTimer() {
         val nextRunning = !_pptTimer.value.isRunning
         _pptTimer.update { it.copy(isRunning = nextRunning) }
@@ -163,7 +209,32 @@ class ControlViewModel(application: Application) : AndroidViewModel(application)
             timerJob = viewModelScope.launch {
                 while (isActive) {
                     delay(1000L)
-                    _pptTimer.update { it.copy(elapsedSeconds = it.elapsedSeconds + 1L) }
+                    var pulseCount = 0
+                    _pptTimer.update { cur ->
+                        val nextElapsed = cur.elapsedSeconds + 1L
+                        val targetSec = cur.targetMinutes * 60L
+                        var warn = cur.warningTriggered
+                        var over = cur.overtimeTriggered
+                        if (cur.targetMinutes > 0) {
+                            val rem = targetSec - nextElapsed
+                            if (!warn && rem <= 60L && rem > 0L) {
+                                warn = true
+                                pulseCount = 1
+                            }
+                            if (!over && rem <= 0L) {
+                                over = true
+                                pulseCount = 2
+                            }
+                        }
+                        cur.copy(
+                            elapsedSeconds = nextElapsed,
+                            warningTriggered = warn,
+                            overtimeTriggered = over
+                        )
+                    }
+                    if (pulseCount > 0) {
+                        vibrateAlert(pulseCount)
+                    }
                 }
             }
         } else {
@@ -173,7 +244,25 @@ class ControlViewModel(application: Application) : AndroidViewModel(application)
 
     fun resetPptTimer() {
         timerJob?.cancel()
-        _pptTimer.value = PptTimerState(elapsedSeconds = 0L, isRunning = false)
+        val target = _pptTimer.value.targetMinutes
+        _pptTimer.value = PptTimerState(
+            elapsedSeconds = 0L,
+            targetMinutes = target,
+            isRunning = false
+        )
+    }
+
+    private fun vibrateAlert(pulses: Int) {
+        val app = getApplication<Application>()
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            app.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            app.getSystemService(Vibrator::class.java)
+        } ?: return
+        if (!vibrator.hasVibrator()) return
+        val timings = if (pulses == 2) longArrayOf(0, 180, 120, 220) else longArrayOf(0, 160)
+        vibrator.vibrate(VibrationEffect.createWaveform(timings, -1))
     }
 
     /**

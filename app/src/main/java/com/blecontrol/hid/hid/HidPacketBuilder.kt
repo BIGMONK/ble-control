@@ -101,9 +101,11 @@ object HidPacketBuilder {
         return report
     }
 
-    fun buildConsumerReport(usage: Int): ByteArray = byteArrayOf(
+    fun buildConsumerReport(usage: Int, secondaryUsage: Int = 0): ByteArray = byteArrayOf(
         (usage and 0xFF).toByte(),
-        ((usage shr 8) and 0xFF).toByte()
+        ((usage shr 8) and 0xFF).toByte(),
+        (secondaryUsage and 0xFF).toByte(),
+        ((secondaryUsage shr 8) and 0xFF).toByte()
     )
 
     fun resolveShortcut(shortcut: SystemShortcut, hostOs: HostOs): ShortcutAction {
@@ -134,7 +136,10 @@ object HidPacketBuilder {
                 HostOs.WINDOWS -> ShortcutAction.Key(HidKeyCodes.KEY_TAB, HidKeyCodes.MOD_LEFT_GUI)
                 HostOs.MACOS -> ShortcutAction.Key(HidKeyCodes.KEY_UP, HidKeyCodes.MOD_LEFT_CTRL)
                 HostOs.IPADOS -> ShortcutAction.Key(HidKeyCodes.KEY_H, HidKeyCodes.MOD_LEFT_GUI)
-                HostOs.ANDROID -> ShortcutAction.Key(HidKeyCodes.KEY_TAB, HidKeyCodes.MOD_LEFT_ALT)
+                HostOs.ANDROID -> ShortcutAction.Consumer(
+                    HidKeyCodes.CONSUMER_AC_ALL_WINDOWS,
+                    holdMs = 80L
+                )
             }
             SystemShortcut.DESKTOP -> when (hostOs) {
                 HostOs.WINDOWS -> ShortcutAction.Key(HidKeyCodes.KEY_D, HidKeyCodes.MOD_LEFT_GUI)
@@ -147,9 +152,13 @@ object HidPacketBuilder {
                     HidKeyCodes.KEY_TAB,
                     HidKeyCodes.MOD_LEFT_GUI
                 )
-                HostOs.WINDOWS, HostOs.ANDROID -> ShortcutAction.Key(
+                HostOs.WINDOWS -> ShortcutAction.Key(
                     HidKeyCodes.KEY_TAB,
                     HidKeyCodes.MOD_LEFT_ALT
+                )
+                HostOs.ANDROID -> ShortcutAction.Consumer(
+                    HidKeyCodes.CONSUMER_AC_ALL_WINDOWS,
+                    holdMs = 80L
                 )
             }
             SystemShortcut.LOCK_SCREEN -> when (hostOs) {
@@ -162,7 +171,10 @@ object HidPacketBuilder {
                     HidKeyCodes.KEY_Q,
                     HidKeyCodes.MOD_LEFT_CTRL or HidKeyCodes.MOD_LEFT_GUI
                 )
-                HostOs.ANDROID -> ShortcutAction.Key(HidKeyCodes.KEY_L, HidKeyCodes.MOD_LEFT_GUI)
+                HostOs.ANDROID -> ShortcutAction.Consumer(
+                    HidKeyCodes.CONSUMER_POWER,
+                    holdMs = 150L
+                )
             }
             SystemShortcut.SCREENSHOT -> when (hostOs) {
                 HostOs.WINDOWS -> ShortcutAction.Key(
@@ -173,7 +185,10 @@ object HidPacketBuilder {
                     HidKeyCodes.KEY_4,
                     HidKeyCodes.MOD_LEFT_GUI or HidKeyCodes.MOD_LEFT_SHIFT
                 )
-                HostOs.ANDROID -> ShortcutAction.Key(HidKeyCodes.KEY_PRINT_SCREEN)
+                HostOs.ANDROID -> ShortcutAction.Consumer(
+                    HidKeyCodes.CONSUMER_SNAPSHOT,
+                    holdMs = 80L
+                )
             }
             SystemShortcut.WORKSPACE_LEFT -> when (hostOs) {
                 HostOs.WINDOWS -> ShortcutAction.Key(
@@ -221,5 +236,5 @@ object HidPacketBuilder {
 
 sealed interface ShortcutAction {
     data class Key(val keyCode: Int, val modifiers: Int = HidKeyCodes.MOD_NONE) : ShortcutAction
-    data class Consumer(val usage: Int) : ShortcutAction
+    data class Consumer(val usage: Int, val holdMs: Long = 36L) : ShortcutAction
 }

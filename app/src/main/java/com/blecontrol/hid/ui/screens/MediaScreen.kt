@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,6 +39,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.blecontrol.hid.hid.HidController
 import com.blecontrol.hid.hid.HidKeyCodes
 import com.blecontrol.hid.hid.SystemShortcut
+import com.blecontrol.hid.ui.components.TactilePressSurface
 import com.blecontrol.hid.ui.theme.BleColors
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -116,7 +117,6 @@ fun MediaScreen(
                 .border(1.dp, BleColors.Border, RoundedCornerShape(24.dp))
                 .padding(14.dp)
         ) {
-            // 4 corner nav buttons (Back, Home, Search, Esc)
             RemoteCircleButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 label = "返回",
@@ -141,7 +141,7 @@ fun MediaScreen(
                 modifier = Modifier.align(Alignment.BottomEnd)
             )
 
-            // Center D-Pad Ring
+            // Center D-Pad Ring (supports hold-to-repeat on directional arrows)
             Box(
                 modifier = Modifier
                     .size(214.dp)
@@ -183,19 +183,17 @@ fun MediaScreen(
                         .padding(end = 8.dp)
                 )
 
-                // Center OK button
-                Box(
+                TactilePressSurface(
+                    onTrigger = {
+                        key(HidKeyCodes.KEY_ENTER)
+                        onTriggerHaptic(true)
+                    },
+                    shape = CircleShape,
+                    normalBackground = BleColors.Accent.copy(alpha = 0.22f),
+                    normalBorder = BleColors.Accent,
                     modifier = Modifier
                         .size(78.dp)
                         .align(Alignment.Center)
-                        .clip(CircleShape)
-                        .background(BleColors.Accent.copy(alpha = 0.22f))
-                        .border(1.5.dp, BleColors.Accent, CircleShape)
-                        .clickable {
-                            key(HidKeyCodes.KEY_ENTER)
-                            onTriggerHaptic(true)
-                        },
-                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "OK",
@@ -221,7 +219,7 @@ fun MediaScreen(
             MediaTransportButton(Icons.Rounded.SkipPrevious, "上一曲") {
                 consumer(HidKeyCodes.CONSUMER_PREV_TRACK)
             }
-            MediaTransportButton(Icons.Rounded.FastRewind, "快退") {
+            MediaTransportButton(Icons.Rounded.FastRewind, "快退", repeatOnHold = true) {
                 consumer(HidKeyCodes.CONSUMER_REWIND)
             }
             Box(
@@ -251,20 +249,27 @@ fun MediaScreen(
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "播放中（点击暂停，长按可校准状态）" else "已暂停（点击播放，长按可校准状态）",
+                    contentDescription = if (isPlaying) {
+                        "播放中（点击暂停，长按可校准状态）"
+                    } else {
+                        "已暂停（点击播放，长按可校准状态）"
+                    },
                     tint = if (isPlaying) BleColors.Connected else BleColors.Background,
                     modifier = Modifier.size(32.dp)
                 )
             }
-            MediaTransportButton(Icons.Rounded.FastForward, "快进") {
+            MediaTransportButton(Icons.Rounded.FastForward, "快进", repeatOnHold = true) {
                 consumer(HidKeyCodes.CONSUMER_FAST_FORWARD)
             }
             MediaTransportButton(Icons.Rounded.SkipNext, "下一曲") {
                 consumer(HidKeyCodes.CONSUMER_NEXT_TRACK)
             }
+            MediaTransportButton(Icons.Rounded.Stop, "停止") {
+                consumer(HidKeyCodes.CONSUMER_STOP)
+            }
         }
 
-        // Volume & Brightness Row
+        // Volume & Brightness Row (volume/brightness support hold-to-repeat)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -278,16 +283,36 @@ fun MediaScreen(
                 onToggleMute(true)
                 onTriggerHaptic(true)
             }
-            MediaMiniTile(Icons.AutoMirrored.Rounded.VolumeDown, "音量-", Modifier.weight(1f)) {
+            MediaMiniTile(
+                icon = Icons.AutoMirrored.Rounded.VolumeDown,
+                label = "音量-",
+                repeatOnHold = true,
+                modifier = Modifier.weight(1f)
+            ) {
                 consumer(HidKeyCodes.CONSUMER_VOLUME_DOWN)
             }
-            MediaMiniTile(Icons.AutoMirrored.Rounded.VolumeUp, "音量+", Modifier.weight(1f)) {
+            MediaMiniTile(
+                icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                label = "音量+",
+                repeatOnHold = true,
+                modifier = Modifier.weight(1f)
+            ) {
                 consumer(HidKeyCodes.CONSUMER_VOLUME_UP)
             }
-            MediaMiniTile(Icons.Rounded.BrightnessLow, "亮度-", Modifier.weight(1f)) {
+            MediaMiniTile(
+                icon = Icons.Rounded.BrightnessLow,
+                label = "亮度-",
+                repeatOnHold = true,
+                modifier = Modifier.weight(1f)
+            ) {
                 consumer(HidKeyCodes.CONSUMER_BRIGHTNESS_DOWN)
             }
-            MediaMiniTile(Icons.Rounded.BrightnessHigh, "亮度+", Modifier.weight(1f)) {
+            MediaMiniTile(
+                icon = Icons.Rounded.BrightnessHigh,
+                label = "亮度+",
+                repeatOnHold = true,
+                modifier = Modifier.weight(1f)
+            ) {
                 consumer(HidKeyCodes.CONSUMER_BRIGHTNESS_UP)
             }
         }
@@ -300,36 +325,36 @@ private fun MediaMiniTile(
     label: String,
     modifier: Modifier = Modifier,
     active: Boolean = false,
+    repeatOnHold: Boolean = false,
     onClick: () -> Unit
 ) {
-    Column(
+    TactilePressSurface(
+        onTrigger = onClick,
+        repeatOnHold = repeatOnHold,
+        repeatInitialDelayMs = 300L,
+        repeatIntervalMs = 110L,
+        shape = RoundedCornerShape(14.dp),
+        normalBackground = if (active) BleColors.Accent.copy(alpha = 0.2f) else BleColors.SurfaceElevated,
+        normalBorder = if (active) BleColors.Accent else BleColors.Border,
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (active) BleColors.Accent.copy(alpha = 0.2f)
-                else BleColors.SurfaceElevated
-            )
-            .border(
-                1.dp,
-                if (active) BleColors.Accent else BleColors.Border,
-                RoundedCornerShape(14.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = BleColors.Accent,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = label,
-            color = if (active) BleColors.Accent else BleColors.TextPrimary,
-            fontSize = 11.sp
-        )
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = BleColors.Accent,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = label,
+                color = if (active) BleColors.Accent else BleColors.TextPrimary,
+                fontSize = 11.sp
+            )
+        }
     }
 }
 
@@ -337,21 +362,24 @@ private fun MediaMiniTile(
 private fun MediaTransportButton(
     icon: ImageVector,
     contentDesc: String,
+    repeatOnHold: Boolean = false,
     onClick: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .size(46.dp)
-            .clip(CircleShape)
-            .background(BleColors.SurfaceCard)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
+    TactilePressSurface(
+        onTrigger = onClick,
+        repeatOnHold = repeatOnHold,
+        repeatInitialDelayMs = 300L,
+        repeatIntervalMs = 140L,
+        shape = CircleShape,
+        normalBackground = BleColors.SurfaceCard,
+        normalBorder = BleColors.Border,
+        modifier = Modifier.size(44.dp)
+    ) { pressed ->
         Icon(
             imageVector = icon,
             contentDescription = contentDesc,
-            tint = BleColors.TextPrimary,
-            modifier = Modifier.size(24.dp)
+            tint = if (pressed) BleColors.Accent else BleColors.TextPrimary,
+            modifier = Modifier.size(22.dp)
         )
     }
 }
@@ -363,17 +391,20 @@ private fun DPadButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .size(54.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
+    TactilePressSurface(
+        onTrigger = onClick,
+        repeatOnHold = true,
+        repeatInitialDelayMs = 320L,
+        repeatIntervalMs = 95L,
+        shape = CircleShape,
+        normalBackground = BleColors.SurfaceCard,
+        normalBorder = BleColors.SurfaceCard,
+        modifier = modifier.size(54.dp)
+    ) { pressed ->
         Icon(
             imageVector = icon,
             contentDescription = contentDesc,
-            tint = BleColors.TextPrimary,
+            tint = if (pressed) BleColors.Accent else BleColors.TextPrimary,
             modifier = Modifier.size(30.dp)
         )
     }

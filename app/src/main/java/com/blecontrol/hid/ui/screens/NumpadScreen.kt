@@ -28,6 +28,7 @@ import com.blecontrol.hid.hid.HidConnectionState
 import com.blecontrol.hid.hid.HidController
 import com.blecontrol.hid.hid.HidKeyCodes
 import com.blecontrol.hid.hid.SystemShortcut
+import com.blecontrol.hid.ui.components.TactilePressSurface
 import com.blecontrol.hid.ui.theme.BleColors
 
 @Composable
@@ -129,7 +130,7 @@ fun NumpadScreen(
             NumpadKey("*", isSpecial = true, modifier = Modifier.weight(1f)) {
                 tap(HidKeyCodes.KEY_KP_ASTERISK)
             }
-            NumpadKey("⌫", isSpecial = true, modifier = Modifier.weight(1f)) {
+            NumpadKey("⌫", isSpecial = true, repeatOnHold = true, modifier = Modifier.weight(1f)) {
                 tap(HidKeyCodes.KEY_BACKSPACE)
             }
         }
@@ -216,31 +217,25 @@ private fun NumpadKey(
     label: String,
     isSpecial: Boolean = false,
     isPrimary: Boolean = false,
+    repeatOnHold: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                when {
-                    isPrimary -> BleColors.Accent.copy(alpha = 0.24f)
-                    isSpecial -> BleColors.SurfaceElevated
-                    else -> BleColors.SurfaceCard
-                }
-            )
-            .border(
-                width = 1.dp,
-                color = if (isPrimary) BleColors.Accent else BleColors.Border,
-                shape = RoundedCornerShape(16.dp)
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
+    TactilePressSurface(
+        onTrigger = onClick,
+        repeatOnHold = repeatOnHold,
+        shape = RoundedCornerShape(16.dp),
+        normalBackground = when {
+            isPrimary -> BleColors.Accent.copy(alpha = 0.24f)
+            isSpecial -> BleColors.SurfaceElevated
+            else -> BleColors.SurfaceCard
+        },
+        normalBorder = if (isPrimary) BleColors.Accent else BleColors.Border,
+        modifier = modifier.fillMaxHeight()
+    ) { pressed ->
         Text(
             text = label,
-            color = if (isPrimary) BleColors.Accent else BleColors.TextPrimary,
+            color = if (pressed || isPrimary) BleColors.Accent else BleColors.TextPrimary,
             fontSize = if (isPrimary) 16.sp else 22.sp,
             fontWeight = FontWeight.SemiBold
         )

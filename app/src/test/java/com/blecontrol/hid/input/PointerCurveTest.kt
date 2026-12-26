@@ -45,4 +45,21 @@ class PointerCurveTest {
         assertEquals(1, step2)
         assertEquals(10f, rem2, 0.001f)
     }
+
+    @Test
+    fun gyroDtNormalizationKeepsMovementConsistentAcrossSamplingRates() {
+        val (dx100Hz, _) = PointerCurve.scaleGyroDelta(
+            yawRate = -1.0f,
+            pitchRate = 0f,
+            sensitivity = 1.0f,
+            dtSeconds = 0.01f
+        )
+        val (dx400Hz, _) = PointerCurve.scaleGyroDelta(
+            yawRate = -1.0f,
+            pitchRate = 0f,
+            sensitivity = 1.0f,
+            dtSeconds = 0.0025f
+        )
+        assertEquals(dx100Hz, dx400Hz * 4f, 0.001f)
+    }
 }

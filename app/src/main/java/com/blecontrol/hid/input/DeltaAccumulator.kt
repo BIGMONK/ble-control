@@ -54,12 +54,14 @@ object PointerCurve {
 
     /**
      * Converts gyroscope angular velocity (rad/s) into smooth screen pixel deltas
-     * with deadzone suppression and adaptive gain.
+     * with deadzone suppression, adaptive gain, and sample-period (dt) normalization
+     * so 100Hz and 400Hz gyroscopes feel consistent.
      */
     fun scaleGyroDelta(
         yawRate: Float,
         pitchRate: Float,
         sensitivity: Float,
+        dtSeconds: Float = 0.01f,
         deadzoneRadPerSec: Float = 0.025f
     ): Pair<Float, Float> {
         val rawX = -yawRate
@@ -73,7 +75,8 @@ object PointerCurve {
 
         // Subtle quadratic boost for rapid wrist flicks while keeping fine aiming steady
         val curvedSpeed = effectiveMag * (1f + (effectiveMag * 0.55f).coerceAtMost(1.8f))
-        val baseScale = 14.5f * sensitivity
+        val dtNormalized = (dtSeconds / 0.01f).coerceIn(0.2f, 3.0f)
+        val baseScale = 14.5f * sensitivity * dtNormalized
         return (unitX * curvedSpeed * baseScale) to (unitY * curvedSpeed * baseScale)
     }
 

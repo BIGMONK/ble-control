@@ -28,11 +28,12 @@ data class HidConnectionState(
     val isAppRegistered: Boolean = false,
     val connectedDeviceName: String? = null,
     val connectedDeviceAddress: String? = null,
+    val lastConnectedAddress: String? = null,
+    val autoReconnect: Boolean = true,
     val bondedDevices: List<BondedDeviceUi> = emptyList(),
     val hostOs: HostOs = HostOs.WINDOWS,
     val ledState: HidLedState = HidLedState(),
     val activeModifiers: Int = 0,
     val activeMouseButtons: Int = 0,
-    val lastError: String? = null,
-    val packetsSent: Long = 0L
+    val lastError: String? = null
 )

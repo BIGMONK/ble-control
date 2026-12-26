@@ -130,15 +130,15 @@ object HidKeyCodes {
     const val KEY_KP_0 = 0x62
     const val KEY_KP_DOT = 0x63
     const val KEY_APPLICATION = 0x65
+    const val KEY_POWER = 0x66
     const val KEY_KP_EQUAL = 0x67
 
     // Consumer Page (0x0C) 16-bit usages
     const val CONSUMER_POWER = 0x0030
-    const val CONSUMER_MENU = 0x0040
+    const val CONSUMER_SLEEP = 0x0032
+    const val CONSUMER_SNAPSHOT = 0x0065
     const val CONSUMER_BRIGHTNESS_UP = 0x006F
     const val CONSUMER_BRIGHTNESS_DOWN = 0x0070
-    const val CONSUMER_CHANNEL_INC = 0x009C
-    const val CONSUMER_CHANNEL_DEC = 0x009D
     const val CONSUMER_PLAY_PAUSE = 0x00CD
     const val CONSUMER_FAST_FORWARD = 0x00B3
     const val CONSUMER_REWIND = 0x00B4
@@ -148,9 +148,12 @@ object HidKeyCodes {
     const val CONSUMER_MUTE = 0x00E2
     const val CONSUMER_VOLUME_UP = 0x00E9
     const val CONSUMER_VOLUME_DOWN = 0x00EA
+    const val CONSUMER_AL_SELECT_TASK = 0x01A2
     const val CONSUMER_AC_SEARCH = 0x0221
     const val CONSUMER_AC_HOME = 0x0223
     const val CONSUMER_AC_BACK = 0x0224
+    const val CONSUMER_AC_FORWARD = 0x0225
+    const val CONSUMER_AC_ALL_WINDOWS = 0x029F
 }
 
 data class HidKeyStroke(

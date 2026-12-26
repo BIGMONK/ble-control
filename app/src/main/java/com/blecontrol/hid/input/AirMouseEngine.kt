@@ -39,8 +39,19 @@ class AirMouseEngine(
 
     private val accumulator = SubpixelAccumulator()
 
+    // Lock-free hot-path caches read directly inside high-rate onSensorChanged
+    @Volatile
+    private var hotIsMovingActive = false
+
+    @Volatile
+    private var hotIsCalibrating = false
+
+    @Volatile
+    private var hotSensitivity = 1.3f
+
     private var filteredYaw = 0f
     private var filteredPitch = 0f
+    private var lastTimestampNs = 0L
     private var biasX = 0f
     private var biasY = 0f
     private var biasZ = 0f
@@ -59,6 +70,7 @@ class AirMouseEngine(
         accumulator.reset()
         filteredYaw = 0f
         filteredPitch = 0f
+        lastTimestampNs = 0L
         sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
         updateListeningState(true)
     }
@@ -67,6 +79,8 @@ class AirMouseEngine(
         if (!_state.value.isListening) return
         sensorManager.unregisterListener(this)
         isHoldPressed = false
+        hotIsMovingActive = false
+        lastTimestampNs = 0L
         accumulator.reset()
         updateListeningState(false)
     }
@@ -75,11 +89,11 @@ class AirMouseEngine(
         isHoldPressed = false
         isContinuousPaused = false
         accumulator.reset()
+        lastTimestampNs = 0L
         _state.update {
-            it.copy(
-                activationMode = mode,
-                isMovingActive = mode == AirMouseActivationMode.CONTINUOUS && it.isListening
-            )
+            val active = mode == AirMouseActivationMode.CONTINUOUS && it.isListening
+            hotIsMovingActive = active
+            it.copy(activationMode = mode, isMovingActive = active)
         }
     }
 
@@ -89,6 +103,7 @@ class AirMouseEngine(
             accumulator.reset()
             filteredYaw = 0f
             filteredPitch = 0f
+            lastTimestampNs = 0L
         }
         refreshActiveFlag()
     }
@@ -99,12 +114,15 @@ class AirMouseEngine(
             accumulator.reset()
             filteredYaw = 0f
             filteredPitch = 0f
+            lastTimestampNs = 0L
         }
         refreshActiveFlag()
     }
 
     fun setSensitivity(value: Float) {
-        _state.update { it.copy(sensitivity = value.coerceIn(0.4f, 3.0f)) }
+        val clamped = value.coerceIn(0.4f, 3.0f)
+        hotSensitivity = clamped
+        _state.update { it.copy(sensitivity = clamped) }
     }
 
     fun startCalibration() {
@@ -113,6 +131,7 @@ class AirMouseEngine(
         calibSumX = 0f
         calibSumY = 0f
         calibSumZ = 0f
+        hotIsCalibrating = true
         _state.update { it.copy(isCalibrating = true, calibrationProgress = 0f) }
     }
 
@@ -123,6 +142,7 @@ class AirMouseEngine(
                 it.activationMode == AirMouseActivationMode.CONTINUOUS -> !isContinuousPaused
                 else -> isHoldPressed
             }
+            hotIsMovingActive = active
             it.copy(isListening = listening, isMovingActive = active)
         }
     }
@@ -134,6 +154,7 @@ class AirMouseEngine(
                 it.activationMode == AirMouseActivationMode.CONTINUOUS -> !isContinuousPaused
                 else -> isHoldPressed
             }
+            hotIsMovingActive = active
             it.copy(isMovingActive = active)
         }
     }
@@ -144,8 +165,7 @@ class AirMouseEngine(
         val rawY = event.values[1]
         val rawZ = event.values[2]
 
-        val current = _state.value
-        if (current.isCalibrating) {
+        if (hotIsCalibrating) {
             calibSumX += rawX
             calibSumY += rawY
             calibSumZ += rawZ
@@ -154,28 +174,44 @@ class AirMouseEngine(
                 biasX = calibSumX / calibrationSamples
                 biasY = calibSumY / calibrationSamples
                 biasZ = calibSumZ / calibrationSamples
+                hotIsCalibrating = false
                 _state.update { it.copy(isCalibrating = false, calibrationProgress = 1f) }
-            } else {
+            } else if (calibrationSamples % 5 == 0) {
                 _state.update {
-                    it.copy(calibrationProgress = calibrationSamples.toFloat() / CALIBRATION_SAMPLE_COUNT)
+                    it.copy(
+                        calibrationProgress = calibrationSamples.toFloat() / CALIBRATION_SAMPLE_COUNT
+                    )
                 }
             }
             return
         }
 
-        if (!current.isMovingActive) return
+        if (!hotIsMovingActive) {
+            lastTimestampNs = 0L
+            return
+        }
+
+        val nowNs = event.timestamp
+        val dt = if (lastTimestampNs == 0L) {
+            0.01f
+        } else {
+            ((nowNs - lastTimestampNs) * 1e-9f).coerceIn(0.001f, 0.05f)
+        }
+        lastTimestampNs = nowNs
 
         val pitch = rawX - biasX
         val yaw = rawZ - biasZ
 
-        val alpha = 0.45f
-        filteredPitch = filteredPitch * (1f - alpha) + pitch * alpha
-        filteredYaw = filteredYaw * (1f - alpha) + yaw * alpha
+        // Time-constant ~15ms low-pass filter, consistent across 60Hz-400Hz gyro rates
+        val alpha = (dt / (0.015f + dt)).coerceIn(0.15f, 0.75f)
+        filteredPitch += alpha * (pitch - filteredPitch)
+        filteredYaw += alpha * (yaw - filteredYaw)
 
         val (scaledX, scaledY) = PointerCurve.scaleGyroDelta(
             yawRate = filteredYaw,
             pitchRate = filteredPitch,
-            sensitivity = current.sensitivity
+            sensitivity = hotSensitivity,
+            dtSeconds = dt
         )
         val (dx, dy) = accumulator.accumulate(scaledX, scaledY)
         if (dx != 0 || dy != 0) {

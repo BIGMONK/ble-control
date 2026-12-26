@@ -20,8 +20,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class HidController(private val appContext: Context) {
+
+    private val prefs = appContext.getSharedPreferences("ble_control_prefs", Context.MODE_PRIVATE)
 
     private val bluetoothManager: BluetoothManager? =
         appContext.getSystemService(BluetoothManager::class.java)
@@ -35,7 +38,12 @@ class HidController(private val appContext: Context) {
         Thread(runnable, "BleControl-HID-Cb").apply { isDaemon = true }
     }
 
-    private val _state = MutableStateFlow(HidConnectionState())
+    private val _state = MutableStateFlow(
+        HidConnectionState(
+            lastConnectedAddress = prefs.getString("last_device_address", null),
+            autoReconnect = prefs.getBoolean("auto_reconnect", true)
+        )
+    )
     val state: StateFlow<HidConnectionState> = _state.asStateFlow()
 
     @Volatile
@@ -46,6 +54,8 @@ class HidController(private val appContext: Context) {
 
     private val isProxyRequested = AtomicBoolean(false)
     private val isRegisteringApp = AtomicBoolean(false)
+    private val hasAttemptedAutoReconnect = AtomicBoolean(false)
+    private val packetsSentCounter = AtomicLong(0L)
 
     // Track active mouse buttons and keyboard modifiers so simultaneous inputs compose cleanly
     private var pressedMouseButtons: Int = 0
@@ -101,6 +111,20 @@ class HidController(private val appContext: Context) {
                 val state = hidDeviceProxy?.getConnectionState(pluggedDevice)
                 if (state == BluetoothProfile.STATE_CONNECTED) {
                     onDeviceConnected(pluggedDevice)
+                    return
+                }
+            }
+            if (registered &&
+                _state.value.autoReconnect &&
+                activeDevice == null &&
+                hasAttemptedAutoReconnect.compareAndSet(false, true)
+            ) {
+                val lastAddr = _state.value.lastConnectedAddress
+                if (!lastAddr.isNullOrBlank() &&
+                    _state.value.bondedDevices.any { it.address == lastAddr }
+                ) {
+                    Log.i(TAG, "Auto-reconnecting to last bonded device: $lastAddr")
+                    connect(lastAddr)
                 }
             }
         }
@@ -184,11 +208,13 @@ class HidController(private val appContext: Context) {
         activeDevice = device
         val name = safeDeviceName(device)
         val suggestedOs = guessHostOs(name, device.bluetoothClass?.majorDeviceClass ?: 0)
+        prefs.edit().putString("last_device_address", device.address).apply()
         _state.update {
             it.copy(
                 status = ConnectionStatus.CONNECTED,
                 connectedDeviceName = name,
                 connectedDeviceAddress = device.address,
+                lastConnectedAddress = device.address,
                 hostOs = suggestedOs,
                 lastError = null
             )
@@ -366,6 +392,11 @@ class HidController(private val appContext: Context) {
         _state.update { it.copy(hostOs = hostOs) }
     }
 
+    fun setAutoReconnect(enabled: Boolean) {
+        _state.update { it.copy(autoReconnect = enabled) }
+        prefs.edit().putBoolean("auto_reconnect", enabled).apply()
+    }
+
     fun clearError() {
         _state.update { it.copy(lastError = null) }
     }
@@ -438,7 +469,12 @@ class HidController(private val appContext: Context) {
         sendCurrentKeyboardState()
     }
 
-    fun setKeyPressed(keyCode: Int, pressed: Boolean, extraModifiers: Int = 0) {
+    fun setKeyPressed(
+        keyCode: Int,
+        pressed: Boolean,
+        extraModifiers: Int = 0,
+        consumeStickyOnRelease: Boolean = false
+    ) {
         hidExecutor.execute {
             if (pressed) {
                 pressedKeys.add(keyCode)
@@ -450,6 +486,14 @@ class HidController(private val appContext: Context) {
                 HidDescriptors.KEYBOARD_REPORT_ID,
                 HidPacketBuilder.buildKeyboardReport(mods, pressedKeys)
             )
+            if (!pressed && consumeStickyOnRelease && stickyModifiers != 0) {
+                stickyModifiers = 0
+                _state.update { it.copy(activeModifiers = 0) }
+                sendReportInternal(
+                    HidDescriptors.KEYBOARD_REPORT_ID,
+                    HidPacketBuilder.buildKeyboardReport(0, pressedKeys)
+                )
+            }
         }
     }
 
@@ -457,11 +501,27 @@ class HidController(private val appContext: Context) {
         hidExecutor.execute {
             val mods = stickyModifiers or extraModifiers
             val downKeys = (pressedKeys + keyCode).distinct()
+            if (mods != 0) {
+                // Two-stage modifier sequence mirrors physical keyboards for better OS compatibility
+                sendReportInternal(
+                    HidDescriptors.KEYBOARD_REPORT_ID,
+                    HidPacketBuilder.buildKeyboardReport(mods, pressedKeys)
+                )
+                Thread.sleep(16)
+            }
             sendReportInternal(
                 HidDescriptors.KEYBOARD_REPORT_ID,
                 HidPacketBuilder.buildKeyboardReport(mods, downKeys)
             )
-            Thread.sleep(14)
+            Thread.sleep(if (mods != 0) 28 else 16)
+
+            if (mods != 0) {
+                sendReportInternal(
+                    HidDescriptors.KEYBOARD_REPORT_ID,
+                    HidPacketBuilder.buildKeyboardReport(mods, pressedKeys)
+                )
+                Thread.sleep(14)
+            }
 
             if (consumeStickyModifiers && stickyModifiers != 0) {
                 stickyModifiers = 0
@@ -506,13 +566,13 @@ class HidController(private val appContext: Context) {
     // Consumer Control & Smart Cross-OS Shortcuts
     // =========================================================================
 
-    fun sendConsumerTap(usage: Int) {
+    fun sendConsumerTap(usage: Int, holdMs: Long = 36L) {
         hidExecutor.execute {
             sendReportInternal(
                 HidDescriptors.CONSUMER_REPORT_ID,
                 HidPacketBuilder.buildConsumerReport(usage)
             )
-            Thread.sleep(20)
+            Thread.sleep(holdMs.coerceIn(20L, 400L))
             sendReportInternal(
                 HidDescriptors.CONSUMER_REPORT_ID,
                 HidPacketBuilder.buildConsumerReport(0)
@@ -521,14 +581,13 @@ class HidController(private val appContext: Context) {
     }
 
     fun sendShortcut(shortcut: SystemShortcut) {
-        val action = HidPacketBuilder.resolveShortcut(shortcut, _state.value.hostOs)
-        when (action) {
+        when (val action = HidPacketBuilder.resolveShortcut(shortcut, _state.value.hostOs)) {
             is ShortcutAction.Key -> sendKeyTap(
                 keyCode = action.keyCode,
                 extraModifiers = action.modifiers,
                 consumeStickyModifiers = false
             )
-            is ShortcutAction.Consumer -> sendConsumerTap(action.usage)
+            is ShortcutAction.Consumer -> sendConsumerTap(action.usage, action.holdMs)
         }
     }
 
@@ -537,9 +596,8 @@ class HidController(private val appContext: Context) {
         val proxy = hidDeviceProxy ?: return
         val device = activeDevice ?: return
         if (!hasBluetoothConnectPermission()) return
-        val ok = proxy.sendReport(device, reportId, data)
-        if (ok) {
-            _state.update { it.copy(packetsSent = it.packetsSent + 1) }
+        if (proxy.sendReport(device, reportId, data)) {
+            packetsSentCounter.incrementAndGet()
         }
     }
 

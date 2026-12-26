@@ -1,12 +1,19 @@
 package com.blecontrol.hid.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -15,12 +22,16 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blecontrol.hid.ui.ControlSettings
+import com.blecontrol.hid.ui.theme.AppThemeMode
 import com.blecontrol.hid.ui.theme.BleColors
 import kotlin.math.roundToInt
 
@@ -29,6 +40,7 @@ import kotlin.math.roundToInt
 fun SettingsSheet(
     settings: ControlSettings,
     airMouseSensitivity: Float,
+    autoReconnect: Boolean,
     onDismiss: () -> Unit,
     onTrackpadSensitivityChange: (Float) -> Unit,
     onAirMouseSensitivityChange: (Float) -> Unit,
@@ -36,16 +48,22 @@ fun SettingsSheet(
     onNaturalScrollingChange: (Boolean) -> Unit,
     onHapticChange: (Boolean) -> Unit,
     onVolumePptChange: (Boolean) -> Unit,
-    onKeepScreenOnChange: (Boolean) -> Unit
+    onKeepScreenOnChange: (Boolean) -> Unit,
+    onAutoReconnectChange: (Boolean) -> Unit,
+    onThemeModeChange: (AppThemeMode) -> Unit
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = BleColors.Surface,
         contentColor = BleColors.TextPrimary
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -55,6 +73,43 @@ fun SettingsSheet(
                 style = MaterialTheme.typography.titleLarge,
                 color = BleColors.TextPrimary
             )
+
+            // Theme selector
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("界面主题", fontSize = 14.sp, color = BleColors.TextPrimary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppThemeMode.entries.forEach { mode ->
+                        val selected = settings.themeMode == mode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) BleColors.Accent.copy(alpha = 0.18f)
+                                    else BleColors.SurfaceCard
+                                )
+                                .border(
+                                    1.dp,
+                                    if (selected) BleColors.Accent else BleColors.Border,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onThemeModeChange(mode) }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = mode.label,
+                                color = if (selected) BleColors.Accent else BleColors.TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+            }
 
             Column {
                 Row(
@@ -101,6 +156,13 @@ fun SettingsSheet(
                     )
                 )
             }
+
+            SettingToggleRow(
+                title = "启动自动回连上次设备",
+                subtitle = "HID 就绪后自动尝试连接最近一次配对主机",
+                checked = autoReconnect,
+                onCheckedChange = onAutoReconnectChange
+            )
 
             SettingToggleRow(
                 title = "指针加速",
